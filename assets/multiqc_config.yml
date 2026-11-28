@@ -1,0 +1,39 @@
+title: "barseq-nf report"
+subtitle: "FASTQ checks, fastp QC and barcode counting"
+intro_text: "Start with 'FASTQ checks' and 'What happened to the reads'. fastp sections show read quality and adapter content."
+
+# name fastp samples after the sample column of the samplesheet
+use_filename_as_sample_name:
+  - fastp
+extra_fn_clean_exts:
+  - ".fastp"
+
+report_section_order:
+  fastq_checks:
+    order: 1000
+  read_fate:
+    order: 990
+  barcount_summary:
+    order: 980
+  fastp:
+    order: 900
+
+show_analysis_paths: false
+show_analysis_time: false
+
+# colour the PASS / WARN / FAIL columns
+table_cond_formatting_rules:
+  status:
+    pass:
+      - s_eq: "PASS"
+    warn:
+      - s_eq: "WARN"
+    fail:
+      - s_eq: "FAIL"
+  qc_status:
+    pass:
+      - s_eq: "PASS"
+    warn:
+      - s_eq: "WARN"
+    fail:
+      - s_eq: "FAIL"

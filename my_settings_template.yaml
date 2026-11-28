@@ -1,0 +1,41 @@
+# barseq-nf settings file: YOUR settings for ONE experiment
+#
+# 1. Copy this file into your experiment folder and give it a name, e.g. my_settings.yaml
+#    (keep this template as it is).
+# 2. Change the values you need. You can delete any line you don't change: the pipeline
+#    then uses its default from nextflow.config.
+# 3. Run:  nextflow run ~/pipelines/barseq-nf/main.nf -params-file my_settings.yaml
+#
+# The values shown are the defaults (from nextflow.config). You never need to edit
+# nextflow.config for one experiment: this file overrides it.
+# Every run also saves the settings it used in results/pipeline_info/settings_used.yaml.
+
+input:  'samplesheet.csv'      # your samplesheet
+outdir: 'results'              # folder for the results
+
+# ---- Barcode matching ----------------------------------------------------
+# Sequences either side of the barcode (5' -> 3', as they appear in the read)
+uptag_flank_left:    'CAAGCTAAGATATC'
+uptag_flank_right:   'TTTAAATGCGAAGTAA'
+downtag_flank_left:  'AGTGTCGAAAAGTATC'
+downtag_flank_right: 'TTTAAAATCCCCCCTA'
+
+# Mismatches allowed
+max_distance_flanks:  1        # in the flanking sequences: 0 or 1
+max_distance_barcode: 1        # in the barcode: 0, 1, 2 or 3
+
+# Barcode tables (gene,barcode). Leave out to use the ones built into the pipeline.
+# uptag_reference:   '/full/path/to/UpTagReference.csv'
+# downtag_reference: '/full/path/to/DntagTagReference.csv'
+
+# ---- QC and trimming -----------------------------------------------------
+skip_trimming:      false      # true = don't trim adapters
+# adapter_r1: 'AGATCGGAAGAGCACACGTCTGAACTCCAGTCA'   # leave out to detect automatically
+# adapter_r2: 'AGATCGGAAGAGCGTCGTGTAGGGAAAGAGTGT'
+ignore_qc_failures: false      # true = skip samples that fail the FASTQ checks instead of stopping
+qc_only:            false      # true = only run the checks, fastp and MultiQC, then stop
+min_merge_rate:      80        # flag a sample if fewer than this % of read pairs merge
+min_percent_matched: 70        # flag a sample if fewer than this % of reads match a gene
+low_reads_fraction:  0.1       # flag a sample with fewer reads than this fraction of the median
+min_q30:             80        # flag a sample with fewer than this % of bases >= Q30
+dedup:              false      # true = remove duplicate reads (off by default: see README)
