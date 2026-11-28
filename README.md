@@ -39,7 +39,7 @@ If you see `CondaError: Run 'conda init' before 'conda activate'`, run `conda in
 
 **d. Get the pipeline.** Unzip `barseq-nf.zip` somewhere you will remember, e.g. `~/pipelines/barseq-nf`.
 
-**e. Run the built-in test** (the first run takes about 10 minutes while it installs fastp, PEAR, seqkit, MultiQC and Python; later runs start straight away):
+**e. Run the built-in test** (the first run takes about 10 minutes while it installs fastp, PEAR, seqkit, MultiQC and Python; later runs start straight away). The software is installed in a hidden folder in your home folder, `~/.barseq-nf/conda_envs`, not in the pipeline folder, so you can move or update the pipeline without reinstalling. On the HPC, if your home space is small, change `cacheDir` in `nextflow.config` to a project folder:
 
 ```bash
 conda activate nextflow
@@ -312,8 +312,8 @@ Leave out `--hpc_queue` / `--hpc_account` if your HPC doesn't need them. Run Nex
 | `N sample(s) to check` at the end of a run | Not an error. The run finished, but look at those samples in the MultiQC report before using their counts |
 | `These samples failed the FASTQ checks` | Download those files again, or add `--ignore_qc_failures` to process the rest. The reasons are in `results/00_fastq_qc/fastq_checks.csv` |
 | `Please fix these settings` | A flanking sequence has a non-DNA letter, or a mismatch number is out of range. The message says which |
-| `Library not loaded: @rpath/...` or `Abort trap: 6` | An old copy of the software is being used. Delete the hidden `.conda_envs` folder inside the pipeline folder (`rm -rf ~/pipelines/barseq-nf/.conda_envs`) and run again |
-| `Failed to create Conda environment` | Check your internet connection and run again. If it keeps failing, delete the hidden `.conda_envs` folder inside the pipeline folder and retry |
+| `Library not loaded: @rpath/...`, `Abort trap: 6` or `bad interpreter` | An old or broken copy of the software is being used. Delete the installed software (`rm -rf ~/.barseq-nf/conda_envs`, plus `.conda_envs` inside the pipeline folder if you have one from an older version) and run again with `-resume`. It reinstalls in about 10 minutes |
+| `Failed to create Conda environment` | Check your internet connection and run again. If it keeps failing, delete `~/.barseq-nf/conda_envs` and retry |
 | Very low % matched for a sample | The sample probably has the wrong tag (up/down) in the samplesheet |
 
 ---
