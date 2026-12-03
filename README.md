@@ -299,6 +299,24 @@ nextflow run ~/pipelines/barseq-nf/main.nf --input samplesheet.csv -profile hpc 
 
 Leave out `--hpc_queue` / `--hpc_account` if your HPC doesn't need them. Run Nextflow itself inside `screen`/`tmux` or a small batch job so it keeps going after you log out. File paths in the samplesheet must be paths on the HPC.
 
+**Without conda (Singularity).** If your HPC has Singularity/Apptainer, add `singularity` to the profile to use ready-made software images instead of conda (nothing is installed; the images are downloaded once):
+
+```bash
+nextflow run ~/pipelines/barseq-nf/main.nf --input samplesheet.csv -profile hpc,singularity --hpc_queue <partition>
+```
+
+Set `NXF_SINGULARITY_CACHEDIR` to a folder with space so the images are kept between runs.
+
+**At the Crick (NEMO)** there is a ready-made profile, `nemo` (settings in `conf/nemo.config`: SLURM partition `ncpu` + Singularity):
+
+```bash
+ml Nextflow/26.04.6
+ml Singularity
+export NXF_SINGULARITY_CACHEDIR=/nemo/stp/<lab>/working/<you>/singularity_cache
+nextflow run jenjane118/barseq-nf -profile test,nemo                          # quick test
+nextflow run jenjane118/barseq-nf -profile nemo --input samplesheet.csv       # real run
+```
+
 ---
 
 ## 6. Common problems
@@ -313,6 +331,8 @@ Leave out `--hpc_queue` / `--hpc_account` if your HPC doesn't need them. Run Nex
 | `These samples failed the FASTQ checks` | Download those files again, or add `--ignore_qc_failures` to process the rest. The reasons are in `results/00_fastq_qc/fastq_checks.csv` |
 | `Please fix these settings` | A flanking sequence has a non-DNA letter, or a mismatch number is out of range. The message says which |
 | `Library not loaded: @rpath/...`, `Abort trap: 6` or `bad interpreter` | An old or broken copy of the software is being used. Delete the installed software (`rm -rf ~/.barseq-nf/conda_envs`, plus `.conda_envs` inside the pipeline folder if you have one from an older version) and run again with `-resume`. It reinstalls in about 10 minutes |
+| `Conda environment file does not exist: .../environment.yml` | You have an old copy of the pipeline. Update it (`nextflow pull jenjane118/barseq-nf`) |
+| `command not found` (e.g. `fastp`, `pear`) with `-profile singularity`/`nemo` | Singularity is not being used: check `singularity --version` works, and that the profile includes `singularity` or `nemo` |
 | `Failed to create Conda environment` | Check your internet connection and run again. If it keeps failing, delete `~/.barseq-nf/conda_envs` and retry |
 | Very low % matched for a sample | The sample probably has the wrong tag (up/down) in the samplesheet |
 
