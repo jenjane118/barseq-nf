@@ -11,6 +11,11 @@ Some samples are UpTags and some DownTags (one sample name per line in each list
     python3 ~/pipelines/barseq-nf/tools/make_samplesheet.py --fastq_dir /path/to/fastq \
         --uptag_list uptag_samples.txt --downtag_list downtag_samples.txt
 
+To add the optional dna_sample column (which UpTag and DownTag samples come
+from the same DNA sample, used by the UpTag/DownTag checks), also give a CSV with
+two columns, sample and dna_sample:
+    python3 make_samplesheet.py ... --dna_samples dna_samples.csv
+
 It finds pairs of files named like  STI9415A1_S63_L003_R1_001.fastq.gz / ..._R2_001.fastq.gz
 and calls the sample "STI9415A1_S63" (the part before _L00x).
 Open the result in Excel to check it before running the pipeline.
@@ -26,6 +31,7 @@ ap.add_argument("--fastq_dir", required=True, help="folder containing the R1/R2 
 ap.add_argument("--tag", choices=["up", "down"], help="use this tag for every sample")
 ap.add_argument("--uptag_list", help="text file of UpTag sample names, one per line")
 ap.add_argument("--downtag_list", help="text file of DownTag sample names, one per line")
+ap.add_argument("--dna_samples", help="optional CSV with columns sample,dna_sample (pairs UpTag and DownTag samples)")
 ap.add_argument("--out", default="samplesheet.csv", help="output file (default: samplesheet.csv)")
 args = ap.parse_args()
 
@@ -75,8 +81,24 @@ for r1 in r1_files:
 missing = (up | down) - {r["sample"] for r in rows}
 rows.sort(key=lambda r: (r["tag"] != "up", natural(r["sample"])))
 
+fields = ["sample", "fastq_1", "fastq_2", "tag"]
+if args.dna_samples:
+    with open(args.dna_samples, encoding="utf-8-sig", newline="") as fh:
+        dna = {}
+        for rec in csv.DictReader(fh):
+            rec = {k.strip().lower(): (v or "").strip() for k, v in rec.items() if k}
+            if rec.get("sample"):
+                dna[rec["sample"]] = rec.get("dna_sample", "")
+    fields.append("dna_sample")
+    for r in rows:
+        r["dna_sample"] = dna.get(r["sample"], "")
+    unpaired = [r["sample"] for r in rows if not r["dna_sample"]]
+    if unpaired:
+        print(f"  note: no dna_sample given for {len(unpaired)} sample(s): {', '.join(unpaired[:6])}"
+              f"{' ...' if len(unpaired) > 6 else ''}")
+
 with open(args.out, "w", newline="") as fh:
-    w = csv.DictWriter(fh, fieldnames=["sample", "fastq_1", "fastq_2", "tag"])
+    w = csv.DictWriter(fh, fieldnames=fields)
     w.writeheader()
     w.writerows(rows)
 

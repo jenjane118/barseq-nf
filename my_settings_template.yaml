@@ -28,6 +28,10 @@ max_distance_barcode: 1        # in the barcode: 0, 1, 2 or 3
 # uptag_reference:   '/full/path/to/UpTagReference.csv'
 # downtag_reference: '/full/path/to/DntagTagReference.csv'
 
+# ---- UpTag / DownTag checks (need a dna_sample column in the samplesheet) ----
+low_count_threshold:   20      # flag gene x DNA sample with fewer UpTag + DownTag reads than this
+discordance_threshold: 3       # flag gene x DNA sample where the UpTag/DownTag robust z-score is beyond +/- this
+
 # ---- QC and trimming -----------------------------------------------------
 skip_trimming:      false      # true = don't trim adapters
 # adapter_r1: 'AGATCGGAAGAGCACACGTCTGAACTCCAGTCA'   # leave out to detect automatically

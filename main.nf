@@ -11,12 +11,14 @@
  *        BARCOUNT        find the barcode in each read and match it to a gene
  *   4.   MERGE_COUNTS    one count table per tag type: genes x samples
  *        SUMMARY         one table of read numbers for every sample
+ *        TAG_QC          if the samplesheet pairs UpTag and DownTag samples (dna_sample column):
+ *                        single-tag genes, low counts (UpTag + DownTag) and tag discordance
  *        MULTIQC         one HTML report for the whole run
  *
  * Run:  nextflow run main.nf --input samplesheet.csv
  */
 
-include { samplesheetSeparator; parseSamplesheet; validateRow; checkSamplesheet; validateParams; paramsSummary; isOn; dedupOn } from './lib/helpers.nf'
+include { samplesheetSeparator; parseSamplesheet; validateRow; checkSamplesheet; samplePairs; validateParams; paramsSummary; isOn; dedupOn } from './lib/helpers.nf'
 
 
 process CHECK_FASTQ {
@@ -225,6 +227,33 @@ process SUMMARY {
 }
 
 
+process TAG_QC {
+    label 'small'
+    publishDir "${params.outdir}/03_tag_qc", mode: 'copy', pattern: '{*.csv,tag_discordance_z.png}'
+
+    input:
+    path pairs
+    path counts
+    path references
+
+    output:
+    path "*.csv", emit: tables
+    path "tag_discordance_z.png", emit: plot, optional: true
+    path "*_mqc.*", emit: mqc
+
+    script:
+    """
+    UP=""; DOWN=""
+    [ -f counts_uptag.csv ]   && UP="--uptag_counts counts_uptag.csv"
+    [ -f counts_downtag.csv ] && DOWN="--downtag_counts counts_downtag.csv"
+    tag_qc.py --pairs ${pairs} \$UP \$DOWN \\
+        --uptag_reference uptag_reference.clean.csv --downtag_reference downtag_reference.clean.csv \\
+        --low_count ${params.low_count_threshold} --discordance ${params.discordance_threshold}
+    [ -f tag_discordance_z.png ] && cp tag_discordance_z.png tag_discordance_z_mqc.png || true
+    """
+}
+
+
 process MULTIQC {
     label 'small'
     publishDir "${params.outdir}", mode: 'copy'
@@ -253,12 +282,21 @@ workflow {
     ch_samplesheet = channel.fromPath(params.input, checkIfExists: true)
 
     // headings are optional: see parseSamplesheet() in lib/helpers.nf
-    ch_samples = ch_samplesheet
+    ch_rows = ch_samplesheet
         .splitCsv(header: false, sep: samplesheetSeparator(params.input))
         .toList()
-        .map { rows -> parseSamplesheet(rows, params.input).collect { row -> validateRow(row, params.input) } }
+        .map { rows -> parseSamplesheet(rows, params.input) }
+
+    ch_samples = ch_rows
+        .map { rows -> rows.collect { row -> validateRow(row, params.input) } }
         .map { rows -> checkSamplesheet(rows, params.input) }
         .flatMap()
+
+    // optional dna_sample column: which UpTag and DownTag samples share a DNA sample
+    ch_pairs_file = ch_rows
+        .map { rows -> samplePairs(rows, params.input) }     // checks run here, so errors show clearly
+        .flatMap()
+        .collectFile(name: 'sample_pairs.csv', newLine: true, seed: 'sample,tag,dna_sample', sort: false)
 
     // ---- QC: check every FASTQ pair, then decide which samples continue --
     CHECK_FASTQ(ch_samples)
@@ -332,6 +370,16 @@ workflow {
         SUMMARY(QC_SUMMARY.out.table, ch_all_logs)
 
         ch_multiqc_files = ch_multiqc_files.mix(SUMMARY.out.mqc.flatten())
+
+        // ---- UpTag / DownTag checks, if the samplesheet pairs the samples -
+        if (isOn(params.tag_qc)) {
+            TAG_QC(
+                ch_pairs_file,
+                MERGE_COUNTS.out.collect(),
+                PREP_REFERENCE.out.map { _t, ref, _fl, _fr -> ref }.collect()
+            )
+            ch_multiqc_files = ch_multiqc_files.mix(TAG_QC.out.mqc.flatten())
+        }
         ch_to_check = SUMMARY.out.to_check
     }
 

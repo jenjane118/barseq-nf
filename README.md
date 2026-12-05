@@ -13,6 +13,14 @@ For every sample, the pipeline:
 
 Samples run in parallel. Everything is installed automatically.
 
+**UpTag / DownTag checks** (only with a `dna_sample` column)
+
+| Option | Default | What it does |
+|---|---|---|
+| `--low_count_threshold N` | `20` | Flag gene × DNA sample cells with fewer UpTag + DownTag reads than this |
+| `--discordance_threshold Z` | `3` | Flag cells where the UpTag/DownTag robust z-score is beyond ±Z |
+| `--tag_qc false` | on | Skip these checks even if the samplesheet has a `dna_sample` column |
+
 ---
 
 ## 1. One-time setup (Mac)
@@ -37,17 +45,37 @@ nextflow -version
 
 If you see `CondaError: Run 'conda init' before 'conda activate'`, run `conda init zsh`, close and reopen Terminal, then try again.
 
-**d. Get the pipeline.** Unzip `barseq-nf.zip` somewhere you will remember, e.g. `~/pipelines/barseq-nf`.
+**d. Get the pipeline.** Either way works; the results are the same.
+
+- **Let Nextflow fetch it from GitHub (simplest).** Nothing to download by hand: use `jenjane118/barseq-nf` in place of a path in every command, e.g. `nextflow run jenjane118/barseq-nf -profile test`. The first time, Nextflow copies the code to `~/.nextflow/assets/jenjane118/barseq-nf`, and uses that copy from then on. To get the latest version later, run `nextflow pull jenjane118/barseq-nf`. To make a run use one exact version, add `-r <tag or commit>`.
+- **Or keep your own copy.** `git clone https://github.com/jenjane118/barseq-nf ~/pipelines/barseq-nf` (or download the ZIP from GitHub and unzip it there), and run `~/pipelines/barseq-nf/main.nf`. Handy if you want to read or change the code.
+
+Either way, this gets only the pipeline's code. The software it runs (fastp, PEAR, seqkit, Python, MultiQC) is installed separately, the first time it runs: see [Where the software comes from](#where-the-software-comes-from-conda-or-singularity) below.
 
 **e. Run the built-in test** (the first run takes about 10 minutes while it installs fastp, PEAR, seqkit, MultiQC and Python; later runs start straight away). The software is installed in a hidden folder in your home folder, `~/.barseq-nf/conda_envs`, not in the pipeline folder, so you can move or update the pipeline without reinstalling. On the HPC, if your home space is small, change `cacheDir` in `nextflow.config` to a project folder:
 
 ```bash
 conda activate nextflow
-cd ~/pipelines/barseq-nf
-nextflow run main.nf -profile test
+nextflow run jenjane118/barseq-nf -profile test       # GitHub copy
+# or: nextflow run ~/pipelines/barseq-nf/main.nf -profile test   (your own copy)
 ```
 
-The test has worked if it ends with `Done!`. You'll find the results in `results_test/`.
+The test has worked if it ends with `Done!`. You'll find the results in `results_test/` in the folder you ran it from.
+
+### Where the software comes from: conda or Singularity
+
+Getting the pipeline (step d) gives you only its code. Nextflow gets the software for each step in one of two ways, and you choose with `-profile`:
+
+| | **conda** (the default) | **Singularity** (`-profile singularity`, or `-profile nemo` at the Crick) |
+|---|---|---|
+| What happens | The first run installs each tool, in the listed version, into `~/.barseq-nf/conda_envs` (about 10 minutes, once) | The first run downloads a ready-made container image with every tool already installed (once; nothing is installed) |
+| You need | conda (step a) | Singularity or Apptainer, as on most HPCs |
+| Works on | Mac, Linux, HPC | **Linux and HPC only**: Singularity doesn't run on a Mac, so on a Mac use conda |
+| Same versions? | Yes: the same packages and versions as the image | Yes |
+
+So on a Mac laptop nothing changes: run the commands as shown and conda installs the software. On a Linux computer with Singularity, add `-profile singularity` (e.g. `-profile test,singularity`). On NEMO, use `-profile nemo` ([section 5](#5-running-on-the-hpc-slurm)).
+
+Nextflow itself is installed either way, separately (step b on a Mac, `ml Nextflow` on NEMO).
 
 ---
 
@@ -78,6 +106,7 @@ The samplesheet is a spreadsheet with **one row per sample** and **four columns,
 - **sample name**: letters, numbers, `_`, `-` and `.` only (no spaces). Each name used once.
 - **R1 / R2 file**: the full path to each `.fastq.gz` file is safest. (In Finder, right-click the file, hold **Option** and choose *Copy … as Pathname*.) A path relative to the folder the samplesheet is in also works.
 - **tag**: `up` for UpTag samples or `down` for DownTag samples (`UpTag`, `DownTag` and `Dn` are fine too). The pipeline uses the right flanking sequences and barcode table for each.
+- **dna_sample (optional, 5th column)**: the name of the DNA sample this library was made from. The UpTag and DownTag libraries of one DNA sample get the **same** name, e.g. `T600_rep1` for both. With this column, the pipeline also runs the [UpTag / DownTag checks](#uptag--downtag-checks). Without it (or with it left empty), everything else works as before. Each DNA sample can have at most one UpTag and one DownTag sample. With headings, call the column `dna_sample` (or `pair`).
 - Make it in Excel and save it as **CSV** (*File > Save As > CSV UTF-8 (Comma delimited)*). A tab-separated text file also works. Blank rows are ignored.
 
 If something in the samplesheet is wrong, the pipeline stops before doing anything and says which line and what to fix.
@@ -91,7 +120,7 @@ python3 ~/pipelines/barseq-nf/tools/make_samplesheet.py \
     --downtag_list downtag_samples.txt
 ```
 
-If every sample has the same tag, use `--tag up` (or `--tag down`) instead of the two lists. Open `samplesheet.csv` to check it.
+If every sample has the same tag, use `--tag up` (or `--tag down`) instead of the two lists. To add the `dna_sample` column, also give `--dna_samples dna_samples.csv`, a CSV with the columns `sample,dna_sample`. Open `samplesheet.csv` to check it.
 
 ### Step 2: run the pipeline
 
@@ -100,6 +129,8 @@ Go to the folder where you want the results, then:
 ```bash
 caffeinate -i nextflow run ~/pipelines/barseq-nf/main.nf --input samplesheet.csv
 ```
+
+(Using the GitHub copy instead? Write `jenjane118/barseq-nf` in place of `~/pipelines/barseq-nf/main.nf`, here and in every command below.)
 
 **Why `caffeinate -i`?** A full run takes an hour or more, and if your Mac goes to sleep partway, the run stops. `caffeinate -i` (built into macOS) keeps the Mac awake until the command finishes, then lets it sleep normally. Keep the laptop plugged in. You can still close other windows and use the Mac as usual, but don't close the lid, as that sleeps the Mac anyway. Not needed on the HPC.
 
@@ -122,6 +153,7 @@ Everything is in `results/`:
 | `summary_read_counts.csv` | For each sample: **QC status**, read pairs, % merged, after dedup (only with `--dedup`), barcode found, matched to a gene, **% matched**, and notes on anything flagged |
 | `00_fastq_qc/fastq_checks.csv` | The checks on the raw files (PASS / WARN / FAIL, and why) |
 | `00_fastq_qc/fastp/` | fastp's report for each sample |
+| `03_tag_qc/` | Only with a `dna_sample` column: the [UpTag / DownTag checks](#uptag--downtag-checks), including the summed counts and the flags |
 | `02_barcount/uptag/`, `02_barcount/downtag/` | barcount.py's own output for each sample (count table, stats, and the reads that failed) |
 | `logs/` | PEAR and seqkit reports for each sample |
 | `pipeline_info/settings_used.yaml` | Every setting used in this run. Give it back to the pipeline to repeat the run exactly (see below) |
@@ -161,6 +193,48 @@ caffeinate -i nextflow run ~/pipelines/barseq-nf/main.nf --input samplesheet.csv
 ```
 
 The second command reuses the QC that's already done (that's what `-resume` does) and carries straight on to merging and counting. If the report shows a problem, fix the samplesheet or get the files re-sent first.
+
+---
+
+## UpTag / DownTag checks
+
+Each DNA sample is amplified twice, once for the UpTag barcodes and once for the DownTag barcodes, in two separate PCRs. When the samplesheet says which UpTag and DownTag libraries come from the same DNA sample (the optional `dna_sample` column), the pipeline combines the two and runs three checks for every gene in every DNA sample:
+
+| Flag | Meaning | Default |
+|---|---|---|
+| **Single-tag gene** (`tags_in_library`) | The gene has only an UpTag or only a DownTag barcode in the library. That's taken from the barcode tables: 97 genes are UpTag-only and 99 DownTag-only. Their summed counts come from one tag, and they can't be checked for discordance | listed, not excluded |
+| **Low count** (`low_count`) | UpTag + DownTag reads (one tag for single-tag genes) below the threshold | `--low_count_threshold 20` |
+| **Tag discordance** (`tag_discordant`) | The two tags disagree more than usual: one PCR may have failed for that gene in that sample, or one end of the deletion cassette may have changed. See below | `--discordance_threshold 3` |
+
+**How discordance is measured.** For each gene, the pipeline takes its share of each tag's reads (reads ÷ that library's total), then computes log(UpTag share) − log(DownTag share). It adds half a read to each tag, so zeros don't give infinite values. Within each DNA sample, this log-ratio is turned into a robust z-score: subtract the sample's median and divide by its MAD (median absolute deviation, scaled like R's `mad()`). Doing this per DNA sample means a sample whose UpTag PCR simply worked better overall doesn't get every gene flagged. A cell is discordant if |z| is above the threshold. `z_unavailable` marks cells that can't be checked, mainly single-tag genes.
+
+**Outputs, in `results/03_tag_qc/`:**
+
+| File | What it is |
+|---|---|
+| `tag_qc_long.csv` | One row per gene × DNA sample: UpTag, DownTag and summed reads, log-ratio, z-score and all flags. The full record, including the values behind each flag |
+| `counts_summed.csv` | **The table for further analysis.** One row per gene: `tags_in_library`; then UpTag + DownTag reads for each DNA sample (one column each, side by side); then `<sample>_low_count` and `<sample>_tag_discordant` (TRUE/FALSE) for each DNA sample. Nothing is removed: use the flag columns to exclude what you decide to |
+| `single_tag_genes.csv` | Genes with only one tag in the library |
+| `tag_qc_summary.csv` | Per DNA sample: how many cells were flagged, and the median and MAD of the log-ratio |
+| `tag_discordance_z.png` | Histogram of all z-scores with the threshold marked. Check it to see whether the threshold suits your data. Made with conda; with `-profile singularity`/`nemo` the image has no matplotlib, so the histogram is skipped (everything else is made) |
+
+The MultiQC report has an *UpTag / DownTag checks* section with the per-sample numbers and the histogram.
+
+**Choosing the thresholds.** 20 reads and |z| > 3 are the values used in the lag-phase analysis these checks come from (`strain_lag_stage_classification.R`). For a new dataset, look at `tag_discordance_z.png` first. In that analysis, a sharp central peak was followed by smaller "shoulders" and a long tail. A threshold just outside the central peak flags both; a higher one flags only the extreme tail. Before deciding, it's worth plotting a few genes from the shoulder (UpTag and DownTag separately) to see whether they look like failures. The pipeline flags but never removes anything: what to exclude is up to you. The lag-phase analysis excluded low-count and discordant gene × sample cells. In R, for example:
+
+```r
+library(dplyr)
+tab    <- readr::read_csv("results/03_tag_qc/counts_summed.csv")
+dna    <- setdiff(names(tab), c("gene", "tags_in_library", grep("_low_count$|_tag_discordant$", names(tab), value = TRUE)))
+counts <- as.matrix(tab[, dna]); rownames(counts) <- tab$gene                # genes x DNA samples
+flagged <- as.matrix(tab[, paste0(dna, "_low_count")]) | as.matrix(tab[, paste0(dna, "_tag_discordant")])
+counts_masked <- counts; counts_masked[flagged] <- NA                        # flagged cells set to NA
+keep_genes <- rowSums(flagged) == 0                                          # or: genes never flagged in any sample
+```
+
+Single-tag genes are never flagged as discordant (they can't be checked). Use `tags_in_library` if you want to exclude them too.
+
+These checks were checked against a direct R translation of the original script on the pilot samples: the flags were identical.
 
 ---
 
@@ -276,12 +350,14 @@ Each read carries two 4-base UMIs, one at each end, from the first PCR. In the e
 
 **So by default the pipeline counts all reads.** This keeps a few percent of duplicate reads, spread evenly across strains, which adds a little noise but no abundance-dependent bias. Use **`--dedup`** to get the earlier behaviour, for example to compare with past analyses. A third option, collision-corrected counts (estimating the true number of molecules from the number of distinct UMI pairs), was considered. It gave answers close to the no-dedup counts, but was unstable for the most abundant strains, so it is not included.
 
-**To check a new library type** (for example, different UMI lengths or PCR cycles), run the pipeline once with `--dedup` and once without, and compare. `check_umi_duplicates.py` also reports how many reads dedup would remove and how many of those are chance collisions:
+**To check a new library type** (for example, different UMI lengths or PCR cycles), run the pipeline once with `--dedup` and once without, and compare. `estimate_umi_collisions.py` splits the reads that dedup would remove into chance UMI collisions and real duplicates, overall and by strain abundance, and draws a plot. Use a full-size sample: small samples have almost no collisions.
 
 ```bash
-python3 ~/pipelines/barseq-nf/tools/check_umi_duplicates.py results/01_merged_reads/<sample>.assembled.fastq          # UpTag
-python3 ~/pipelines/barseq-nf/tools/check_umi_duplicates.py results/01_merged_reads/<sample>.assembled.fastq --tag down
+python3 ~/pipelines/barseq-nf/tools/estimate_umi_collisions.py results/01_merged_reads/*.assembled.fastq --out umi_check            # UpTag
+python3 ~/pipelines/barseq-nf/tools/estimate_umi_collisions.py results/01_merged_reads/*.assembled.fastq --tag down --out umi_check_down
 ```
+
+`check_umi_duplicates.py` answers a different question: do PCR copies keep both UMIs? (They do in our libraries, which is what the collision estimate assumes.)
 
 (Merged reads are saved with `--save_merged_reads`.)
 
@@ -299,6 +375,24 @@ nextflow run ~/pipelines/barseq-nf/main.nf --input samplesheet.csv -profile hpc 
 
 Leave out `--hpc_queue` / `--hpc_account` if your HPC doesn't need them. Run Nextflow itself inside `screen`/`tmux` or a small batch job so it keeps going after you log out. File paths in the samplesheet must be paths on the HPC.
 
+**Without conda (Singularity).** If your HPC has Singularity/Apptainer, add `singularity` to the profile to use ready-made software images instead of conda (nothing is installed; the images are downloaded once):
+
+```bash
+nextflow run ~/pipelines/barseq-nf/main.nf --input samplesheet.csv -profile hpc,singularity --hpc_queue <partition>
+```
+
+Set `NXF_SINGULARITY_CACHEDIR` to a folder with space so the images are kept between runs.
+
+**At the Crick (NEMO)** there is a ready-made profile, `nemo` (settings in `conf/nemo.config`: SLURM partition `ncpu` + Singularity):
+
+```bash
+ml Nextflow/26.04.6
+ml Singularity
+export NXF_SINGULARITY_CACHEDIR=/nemo/stp/<lab>/working/<you>/singularity_cache
+nextflow run jenjane118/barseq-nf -profile test,nemo                          # quick test
+nextflow run jenjane118/barseq-nf -profile nemo --input samplesheet.csv       # real run
+```
+
 ---
 
 ## 6. Common problems
@@ -313,6 +407,8 @@ Leave out `--hpc_queue` / `--hpc_account` if your HPC doesn't need them. Run Nex
 | `These samples failed the FASTQ checks` | Download those files again, or add `--ignore_qc_failures` to process the rest. The reasons are in `results/00_fastq_qc/fastq_checks.csv` |
 | `Please fix these settings` | A flanking sequence has a non-DNA letter, or a mismatch number is out of range. The message says which |
 | `Library not loaded: @rpath/...`, `Abort trap: 6` or `bad interpreter` | An old or broken copy of the software is being used. Delete the installed software (`rm -rf ~/.barseq-nf/conda_envs`, plus `.conda_envs` inside the pipeline folder if you have one from an older version) and run again with `-resume`. It reinstalls in about 10 minutes |
+| `Conda environment file does not exist: .../environment.yml` | You have an old copy of the pipeline. Update it (`nextflow pull jenjane118/barseq-nf`) |
+| `command not found` (e.g. `fastp`, `pear`) with `-profile singularity`/`nemo` | Singularity is not being used: check `singularity --version` works, and that the profile includes `singularity` or `nemo` |
 | `Failed to create Conda environment` | Check your internet connection and run again. If it keeps failing, delete `~/.barseq-nf/conda_envs` and retry |
 | Very low % matched for a sample | The sample probably has the wrong tag (up/down) in the samplesheet |
 
@@ -343,7 +439,7 @@ AI-written code can contain mistakes that tests don't catch. If you change the p
 | `main.nf` | The pipeline: what each step does and in what order |
 | `nextflow.config` | Default settings, software versions and computer resources |
 | `my_settings_template.yaml` | Template for your own settings file (see section 4) |
-| `tools/` | **Scripts you run yourself**: `make_samplesheet.py`, `compare_with_old.py`, `check_umi_duplicates.py` |
+| `tools/` | **Scripts you run yourself**: `make_samplesheet.py`, `compare_with_old.py`, `check_umi_duplicates.py`, `estimate_umi_collisions.py` |
 | `bin/` | Scripts the **pipeline** runs inside its steps (barcount.py and helpers). Nextflow makes everything in `bin/` available to the steps automatically, so you don't run these by hand |
 | `lib/` | Helper code for reading and checking the samplesheet and settings |
 | `assets/` | Barcode tables, MultiQC settings and the figure in this README |

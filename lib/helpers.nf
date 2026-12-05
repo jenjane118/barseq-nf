@@ -31,6 +31,10 @@ def parseSamplesheet(rows, samplesheet) {
         fastq_2: ['fastq_2', 'fastq2', 'r2', 'read2', 'read_2', 'reads2', 'reverse', 'fastq_r2', 'file2', 'file_2'],
         tag    : ['tag', 'tags', 'tag_type', 'tagtype', 'type', 'barcode', 'uptag_downtag', 'up_down'],
     ]
+    // optional: which UpTag and DownTag samples come from the same DNA sample
+    def optionalNames = [
+        dna_sample: ['dna_sample', 'dna', 'dna_id', 'dna_sample_id', 'pair', 'pair_id', 'biological_sample', 'sample_pair'],
+    ]
 
     // tidy the cells: remove spaces, a hidden byte-order mark, empty rows and trailing empty columns
     def clean = []
@@ -54,7 +58,7 @@ def parseSamplesheet(rows, samplesheet) {
         def found = [:]
         first.eachWithIndex { heading, i ->
             def h = heading.toLowerCase().replaceAll(/[\s-]+/, '_')
-            names.each { key, options ->
+            (names + optionalNames).each { key, options ->
                 if (h in options && !found.containsKey(key)) {
                     found[key] = i
                 }
@@ -74,7 +78,11 @@ def parseSamplesheet(rows, samplesheet) {
         }
     }
 
-    def width = columns.values().max() + 1
+    if (!hasHeadings) {
+        columns.dna_sample = 4      // optional 5th column, without headings
+    }
+    def required = ['sample', 'fastq_1', 'fastq_2', 'tag']
+    def width = required.collect { k -> columns[k] }.max() + 1
     return clean.collect { r ->
         if (r.cells.size() < width) {
             def expected = hasHeadings ? "the columns named in the headings row" :
@@ -86,6 +94,7 @@ def parseSamplesheet(rows, samplesheet) {
          fastq_1: r.cells[columns.fastq_1],
          fastq_2: r.cells[columns.fastq_2],
          tag    : r.cells[columns.tag],
+         dna_sample: columns.containsKey('dna_sample') && r.cells.size() > columns.dna_sample ? r.cells[columns.dna_sample] : '',
          line   : r.line]
     }
 }
@@ -184,6 +193,11 @@ def validateParams(p) {
     } else if ((p.max_distance_barcode as int) > 3) {
         problems << "--max_distance_barcode ${p.max_distance_barcode} is very high: barcodes would match the wrong gene. Use 3 or less"
     }
+    ['low_count_threshold', 'discordance_threshold'].each { k ->
+        if (!(p[k].toString() ==~ /\d+(\.\d+)?/)) {
+            problems << "--${k} must be a number (0 or more); got '${p[k]}'"
+        }
+    }
     ['min_merge_rate', 'min_percent_matched', 'min_q30'].each { k ->
         if (!(p[k].toString() ==~ /\d+(\.\d+)?/) || (p[k] as double) > 100) {
             problems << "--${k} must be a percentage between 0 and 100; got '${p[k]}'"
@@ -209,11 +223,12 @@ def paramsSummary(p, asYaml = false) {
                 'min_merge_rate', 'min_percent_matched',
                 'uptag_flank_left', 'uptag_flank_right', 'uptag_reference',
                 'downtag_flank_left', 'downtag_flank_right', 'downtag_reference',
-                'max_distance_flanks', 'max_distance_barcode', 'barcount_original']
+                'max_distance_flanks', 'max_distance_barcode', 'barcount_original',
+                'tag_qc', 'low_count_threshold', 'discordance_threshold']
     if (asYaml) {
         def lines = keys.collect { k ->
             def v = p[k]
-            def onOff = ['skip_trimming', 'ignore_qc_failures', 'barcount_original']
+            def onOff = ['skip_trimming', 'ignore_qc_failures', 'barcount_original', 'tag_qc']
             def shown = k == 'dedup' ? dedupOn(p) :
                         k in onOff ? isOn(v) :
                         v == null ? (k == 'fastp_extra_args' ? "''" : 'null') :
@@ -231,6 +246,7 @@ def paramsSummary(p, asYaml = false) {
         "Adapter trim   : ${isOn(p.skip_trimming) ? 'off' : (p.adapter_r1 || p.adapter_r2 ? 'on (adapters given)' : 'on (auto-detect)')}",
         "Deduplication  : ${dedupOn(p) ? 'on (--dedup)' : 'off (default)'}",
         "barcount       : ${isOn(p.barcount_original) ? 'v0.92 (original)' : 'v0.93'}",
+        "Tag QC         : ${isOn(p.tag_qc) ? "low count < ${p.low_count_threshold} reads, discordance |z| > ${p.discordance_threshold} (needs dna_sample column)" : 'off'}",
     ]
     return "\nbarseq-nf settings\n------------------\n" + lines.join("\n") + "\n"
 }
@@ -260,4 +276,34 @@ def dedupOn(p) {
         return !isOn(p.skip_dedup)
     }
     return false
+}
+
+/*
+ * Optional: which UpTag and DownTag samples come from the same DNA sample
+ * (samplesheet column dna_sample). Each DNA sample may have at most one UpTag
+ * and one DownTag sample. Returns lines "sample,tag,dna_sample" for the samples
+ * that have one; an empty list if the column isn't used.
+ */
+def samplePairs(rows, samplesheet) {
+    def withDna = rows.findAll { r -> r.dna_sample }
+    def problems = []
+    withDna.groupBy { r -> r.dna_sample }.each { dna, rs ->
+        def tags = rs.collect { r -> normaliseTag(r.tag) }
+        if (tags.count('up') > 1 || tags.count('down') > 1) {
+            problems << "DNA sample '${dna}' has ${tags.count('up')} UpTag and ${tags.count('down')} DownTag samples " +
+                        "(${rs.collect { r -> r.sample }.join(', ')}): it should have at most one of each"
+        }
+        if (!(dna ==~ /[A-Za-z0-9_.-]+/)) {
+            problems << "dna_sample names can only contain letters, numbers, _ - and . (found '${dna}')"
+        }
+    }
+    if (problems) {
+        error "Problems in the dna_sample column of '${samplesheet}':\n  " + problems.join("\n  ")
+    }
+    return withDna.collect { r -> "${r.sample},${normaliseTag(r.tag)},${r.dna_sample}" }
+}
+
+def normaliseTag(tag) {
+    def t = tag.toLowerCase().replace('tag', '').replace('_', '').replace(' ', '')
+    return t == 'dn' ? 'down' : t
 }
