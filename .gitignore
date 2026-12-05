@@ -4,3 +4,4 @@ work/
 results/
 results_test/
 .conda_envs/
+.DS_Store
