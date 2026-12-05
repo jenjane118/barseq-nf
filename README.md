@@ -388,7 +388,7 @@ Set `NXF_SINGULARITY_CACHEDIR` to a folder with space so the images are kept bet
 ```bash
 ml Nextflow/26.04.6
 ml Singularity
-export NXF_SINGULARITY_CACHEDIR=/nemo/stp/<lab>/working/<you>/singularity_cache
+export NXF_SINGULARITY_CACHEDIR=/nemo/<directory_path>/singularity_cache
 nextflow run jenjane118/barseq-nf -profile test,nemo                          # quick test
 nextflow run jenjane118/barseq-nf -profile nemo --input samplesheet.csv       # real run
 ```
